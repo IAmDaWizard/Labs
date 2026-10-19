@@ -3,9 +3,8 @@
 #include <iostream>
 #pragma once
 
-
 class Polynomial {
-    double *coeff;
+    double* coeff;
     int degree;
 
     void trim();
@@ -13,32 +12,29 @@ class Polynomial {
 public:
     Polynomial();
 
-    Polynomial(const double *coefficients, int degree);
-
+    Polynomial(const double* coefficients, int degree);
 
     ~Polynomial();
 
-    Polynomial(const Polynomial &other);
+    Polynomial(const Polynomial& other);
 
-    Polynomial(Polynomial &&other) noexcept;
+    Polynomial(Polynomial&& other) noexcept;
 
-    Polynomial &operator=(const Polynomial &other);
+    Polynomial& operator=(const Polynomial& other);
 
-    Polynomial &operator=(Polynomial &&other) noexcept;
+    Polynomial& operator=(Polynomial&& other) noexcept;
 
+    void add(const Polynomial& other);
 
-    void add(const Polynomial &other);
-
-    void mul(const Polynomial &other);
+    void mul(const Polynomial& other);
 
     double evaluate(double x) const;
 
-    void print(std::ostream &os) const;
+    void print(std::ostream& os) const;
 
     Polynomial derivative() const;
 
     Polynomial integral() const;
 };
 
-
-#endif //LABS_POLYNOMIAL_H
+#endif  // LABS_POLYNOMIAL_H
