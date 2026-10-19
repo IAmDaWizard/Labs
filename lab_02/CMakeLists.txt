@@ -1,10 +1,18 @@
 add_library(lab02_lib
         src/Constructor.cpp
-        include/Polynomial.h
         src/Rule_of_five_operations.cpp
         src/Basic_methods.cpp
         src/Derivative_integral.cpp
         src/Trim.cpp
+        include/Polynomial.h
 )
 
-target_include_directories(lab02_lib PUBLIC include)
+add_executable(TESTS
+        tests/polynomial_constructors_test.cpp
+        tests/polynomial_assignment_test.cpp
+        tests/polynomial_operations_test.cpp
+)
+
+target_link_libraries(TESTS PRIVATE lab02_lib GTest::gtest_main)
+
+add_test(NAME PolynomialTests COMMAND TESTS)
