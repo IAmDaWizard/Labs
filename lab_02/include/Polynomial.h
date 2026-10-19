@@ -4,39 +4,40 @@
 #pragma once
 
 
-class Constructor {
+class Polynomial {
     double *coeff;
     int degree;
+
     void trim();
 
 public:
-    Constructor();
+    Polynomial();
 
-    Constructor(double *coefficients, int degree);
-
-
-    ~Constructor();
-
-    Constructor(const Constructor &other);
-
-    Constructor(Constructor &&other) noexcept;
-
-    Constructor &operator=(const Constructor &other);
-
-    Constructor &operator=(Constructor &&other) noexcept;
+    Polynomial(const double *coefficients, int degree);
 
 
-    void add(const Constructor &other);
+    ~Polynomial();
 
-    void mul(const Constructor &other);
+    Polynomial(const Polynomial &other);
 
-    double evaluate(double x);
+    Polynomial(Polynomial &&other) noexcept;
 
-    void print(std::ostream &os);
+    Polynomial &operator=(const Polynomial &other);
 
-    Constructor derivative();
+    Polynomial &operator=(Polynomial &&other) noexcept;
 
-    Constructor integral();
+
+    void add(const Polynomial &other);
+
+    void mul(const Polynomial &other);
+
+    double evaluate(double x) const;
+
+    void print(std::ostream &os) const;
+
+    Polynomial derivative() const;
+
+    Polynomial integral() const;
 };
 
 
