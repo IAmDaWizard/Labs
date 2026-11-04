@@ -3,7 +3,6 @@
 #pragma once
 #include <iosfwd>
 
-
 class Interval {
     double left;
     double right;
@@ -13,17 +12,17 @@ public:
 
     Interval(double left_, double right_);
 
-    bool operator==(const Interval &other) const;
+    bool operator==(const Interval& other) const;
 
-    bool operator<(const Interval &other) const;
+    bool operator<(const Interval& other) const;
 
-    Interval &operator=(const Interval &other) noexcept;
+    Interval& operator=(const Interval& other) noexcept;
 
     double get_left() const noexcept;
 
     double get_right() const noexcept;
 
-    friend std::ostream &operator<<(std::ostream &os, const Interval &interval);
+    friend std::ostream& operator<<(std::ostream& os, const Interval& interval);
 };
 
-#endif //LABS_INTERVAL_H
+#endif  // LABS_INTERVAL_H
