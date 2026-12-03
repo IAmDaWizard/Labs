@@ -5,16 +5,22 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+option(ENABLE_SANITIZERS "Enable sanitizers" ON)
+
 add_compile_options(
         -Wall #warnings
         -Wextra #more warnings
         -Wpedantic #check non-standart extensions
         -g #debugging info
-        -fsanitize=address,undefined #memory errors, detect undefined behavior
+#        -fsanitize=address,undefined #memory errors, detect undefined behavior
         -fno-omit-frame-pointer #call stack
 )
 
-add_link_options(-fsanitize=address)
+if (ENABLE_SANITIZERS)
+    add_compile_options(-fsanitize=address,undefined)
+    add_link_options(-fsanitize=address,undefined)
+endif ()
+
 find_package(GTest QUIET)
 if (NOT GTest_FOUND)
     include(FetchContent)
@@ -30,3 +36,5 @@ enable_testing()
 add_subdirectory(lab_01)
 add_subdirectory(lab_02)
 add_subdirectory(lab_03)
+add_subdirectory(lab_04)
+add_subdirectory(lab_05)
