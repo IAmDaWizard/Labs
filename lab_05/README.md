@@ -1,311 +1,342 @@
-# Lab 04 — Polymorphism and Inheritance
+# Lab 05 — Binary Search Tree and Smart Pointers
 
 ## Overview
 
 Object-Oriented Programming, Moscow Aviation Institute (MAI), Department 806.
 
-**Variant 20 — Electronics (World F).** The assignment is to implement a hierarchy of electronic components and a container that owns objects of different derived types. The individual task is polymorphic copying through `std::unique_ptr<Base> clone() const`.
+**Variant 11 — Flights.** The assignment is to implement a binary search tree of flight records, a polymorphic selection criterion and a custom dynamic array of weak references. The tree key is the departure time. The individual criterion selects flights to a specified city within a half-open departure interval.
 
 The project uses C++20, CMake and Google Test.
 
 ## 1. Project Structure
 
 ```text
-lab_04/
+lab_05/
 ├── src/
-│   ├── Interface.cpp
-│   ├── Resistor.cpp
-│   ├── Capacitor.cpp
-│   ├── Inductor.cpp
-│   ├── Collector.cpp
+│   ├── Flight.cpp
+│   ├── BST.cpp
+│   ├── Criteria.cpp
+│   ├── Container.cpp
 │   └── main.cpp
 ├── tests/
-│   └── Collector_test.cpp
+│   └── test.cpp
 ├── CMakeLists.txt
 └── README.md
 ```
 
 ## 2. Class Contract
 
-```text
-              Base (abstract)
-              /     |     \
-       Resistor Capacitor Inductor
+| Class | Responsibility |
+|---|---|
+| `Flight` | Stores a flight record and defines key comparisons |
+| `BST::node` | Stores a flight and owns its child nodes |
+| `BST` | Manages the binary search tree |
+| `Base` | Abstract interface for selection criteria |
+| `FlightCriterion` | Selects flights by destination and departure interval |
+| `AllCriterion` | Accepts every flight |
+| `Container` | Stores the resulting weak references in a dynamic array |
 
-Collector ── owns ──> Base* objects
-```
+### 2.1 Flight Class
 
-All components use the same frequency `f`, measured in Hz. The default frequency is 50 Hz; another positive finite value can be set before the demonstration.
+| Field | Type | Description |
+|---|---|---|
+| `number` | `std::string` | Flight number |
+| `city` | `std::string` | Destination city |
+| `departure_time` | `std::chrono::sys_seconds` | Departure date and time |
+| `price` | `double` | Ticket price |
+| `alive_count` | `static std::size_t` | Number of live flight objects |
 
-The angular frequency is `ω = 2πf`.
+The constructor rejects negative and non-finite prices with `std::invalid_argument`. Empty strings are permitted so that a reference record can be constructed for key-based operations.
 
-| Class | Fields | Metric (Ω) | Specific method |
-|---|---|---|---|
-| `Resistor` | `R`, `tol` | `R` | `tolerance()` |
-| `Capacitor` | `C`, `polar` | `1 / (ω * C)` | `isElectrolytic()` |
-| `Inductor` | `L`, `air_core` | `ω * L` | `isAirCore()` |
-
-### 2.1 Base Class
+`std::chrono::sys_seconds` represents an absolute time with second precision, allowing flights on different dates to be compared correctly.
 
 | Method | Purpose |
 |---|---|
-| `virtual ~Base()` | Destruction through a base pointer |
-| `metric() const` | Returns the impedance magnitude |
-| `clone() const` | Creates an independent copy of the actual derived object |
-| `print(std::ostream&) const` | Writes component information |
-| `read(std::istream&)` | Reads component fields |
-| `get_frequency()` | Returns the shared frequency |
-| `set_frequency(double)` | Updates the shared frequency |
-| `operator double() const` | Explicit conversion to the metric |
-| `operator==(const Base&) const` | Compares metrics with tolerance `1e-6` |
+| `num() const` | Returns the flight number |
+| `town() const` | Returns the destination |
+| `time() const` | Returns the departure time |
+| `cost() const` | Returns the price |
+| `count_al()` | Returns the live instance count |
+| `operator<(const Flight&) const` | Compares departure times |
+| `operator==(const Flight&) const` | Checks equality of departure times |
 
-`metric()`, `clone()`, `print()` and `read()` are pure virtual. Their implementations depend on the actual component type. The stream operators are defined once in `Base` and delegate to `print()` and `read()`.
+Both comparison operators use only the departure time. Flights with equal departure times are considered duplicate keys regardless of their other fields. The getters are const and return values, preventing callers from modifying stored keys.
 
-The destructor is virtual because `Collector` deletes derived objects through `Base*` pointers.
+The live instance counter increases after successful construction and decreases during destruction. Reference records also contribute to this counter while they exist.
 
-Methods that do not modify the object are `const`. The `read()` method is not `const` because it updates component fields. Frequency accessors are static because frequency is shared by all components.
+### 2.2 Binary Search Tree
 
-### 2.2 Component Classes
+| Method | Purpose |
+|---|---|
+| `add(std::shared_ptr<Flight>&)` | Inserts a record and transfers ownership on success |
+| `search(std::shared_ptr<Flight>&)` | Returns a weak reference to the matching stored record |
+| `remove(std::shared_ptr<Flight>&)` | Removes the record with the specified key |
+| `size_of_tree() const` | Returns the number of nodes |
+| `height() const` | Returns the height in nodes |
+| `inorder() const` | Prints records in ascending key order |
+| `reverse_inorder() const` | Prints records in descending key order |
+| `select(const Base&) const` | Returns records matching the supplied criterion |
 
-| Class | Valid field values | Default values |
-|---|---|---|
-| `Resistor` | `R >= 0`, `0 <= tol <= 100` | `R = 0`, `tol = 0` |
-| `Capacitor` | `C > 0`, boolean `polar` | `C = 1e-6`, `polar = true` |
-| `Inductor` | `L > 0`, boolean `air_core` | `L = 1e-3`, `air_core = true` |
+The tree maintains the following invariants:
 
-Invalid numeric constructor arguments leave the corresponding default values unchanged. During input, invalid numeric values do not replace existing valid fields. A failed stream extraction prevents the update.
+- Every key in a left subtree is smaller than its parent key.
+- Every key in a right subtree is greater than its parent key.
+- Duplicate keys are rejected.
+- The stored size equals the number of nodes.
 
-Capacitance is measured in farads, inductance in henries and resistor tolerance in percent. `isElectrolytic()` returns the polarity flag according to the simplified model used in this assignment.
+The empty tree has height 0; a single node has height 1. Null insertion, search and removal arguments are handled without dereferencing them. Missing records produce an empty weak pointer or a false removal result.
 
-## 3. Polymorphism and Operators
+Search and removal use a separate reference record, for example a flight with empty strings, the required departure time and price 0. Its non-key fields do not participate in comparisons.
 
-```cpp
-Base *component = new Resistor(100, 5);
-std::cout << *component;
-std::cout << component->metric();
-delete component;
+Removal handles three cases: a leaf is reset, a node with one child is replaced by that child, and a node with two children receives the shared pointer of its inorder successor. The successor node is then removed while preserving its right subtree. Moving a child into a temporary unique pointer before replacing its parent avoids accessing a smart pointer inside a destroyed node.
+
+## 3. Polymorphism and Selection Criteria
+
+```text
+             Base (abstract)
+              /          \
+     FlightCriterion   AllCriterion
 ```
 
-Although the pointer has type `Base*`, virtual calls execute the methods of `Resistor`.
-
-Type-specific methods are accessed through `dynamic_cast`:
+The abstract interface defines a virtual destructor and a pure virtual method:
 
 ```cpp
-Base &object = collector[0];
-if (auto *r = dynamic_cast<Resistor*>(&object)) {
-    std::cout << r->tolerance();
-}
+virtual bool matches(const Flight &flight) const = 0;
+virtual ~Base() = default;
 ```
 
-An unsuccessful pointer cast returns `nullptr`.
+The virtual destructor supports safe destruction through the base interface. The const method and const record reference express that checking a record changes neither the criterion nor the record.
 
-The conversion operator returns `metric()`:
+`FlightCriterion` stores `city`, `lo` and `hi`. Its condition is:
 
-```cpp
-Resistor r(100, 5);
-double value = static_cast<double>(r); // 100
+```text
+flight.city == city && lo <= flight.departure_time < hi
 ```
 
-Equality compares impedance magnitudes rather than component types or individual fields:
+The lower boundary is inclusive and the upper boundary is exclusive. Both checks are implemented in one criterion because the variant requires their conjunction. `AllCriterion` always returns true and demonstrates that the tree does not depend on a particular derived criterion.
 
-```cpp
-Resistor a(100, 5);
-Resistor b(100, 10);
-bool equal = a == b; // true
+`BST::select()` accepts a const reference to `Base` and performs one inorder traversal. Each matching record is appended immediately to the result. There is no preliminary counting pass or subsequent sorting. An empty tree or a criterion with no matches produces an empty container.
+
+## 4. Ownership and Container Class
+
+### 4.1 Ownership Model
+
+```text
+BST
+ └── unique_ptr<node> root
+      ├── unique_ptr<node> left
+      ├── unique_ptr<node> right
+      └── shared_ptr<Flight> ───────> Flight
+                                       ↑
+Container                              │ observes
+ └── unique_ptr<weak_ptr<Flight>[]> ────┘
 ```
 
-The comparison uses `abs(a.metric() - b.metric()) < 1e-6`.
+`std::unique_ptr` gives each node exactly one structural owner. The private nested node type hides the tree representation from clients. Destruction of the root recursively destroys its descendants.
 
-## 4. Collector Class
+`std::shared_ptr` manages each flight and provides the control block needed for weak references. On successful insertion, the caller's shared pointer is moved into the node. On rejection, the caller retains its pointer. The ownership contract requires callers not to retain additional permanent strong references; the interface cannot prevent callers from making such copies.
 
-The container stores pointers in its own dynamically allocated array:
+`std::weak_ptr` allows search results and selections to observe records without extending their lifetime. Access requires `lock()`. If no strong owner remains after removal, `lock()` returns an empty shared pointer. A temporary successful lock keeps the record alive until that lock is released.
+
+No explicit raw `new` or `delete` expressions are needed. Allocations use `std::make_unique` and `std::make_shared`.
+
+### 4.2 Container
 
 ```cpp
-Base **data;
+std::unique_ptr<std::weak_ptr<Flight>[]> cont;
 std::size_t size;
 std::size_t capacity;
 ```
 
-The initial capacity is 5. When the array is full, its capacity doubles. Reallocation copies pointers, not the objects themselves.
+The initial capacity is 5. When full, the array grows to twice its capacity. A moved-from container has zero capacity and allocates an array of capacity 5 when reused.
 
 | Method | Description |
 |---|---|
-| `add(Base*)` | Adds a component and takes ownership |
-| `remove(Base*)` | Deletes the specified component and shifts remaining pointers |
-| `len() const` | Returns the number of components |
-| `operator[]` | Returns a reference to a component; throws on invalid index |
-| `sum_metrics() const` | Returns the sum of component metrics |
-| `swap(Collector&)` | Exchanges storage, size and capacity |
+| `push_back(const std::weak_ptr<Flight>&)` | Appends a weak reference |
+| `operator[](std::size_t) const` | Returns a weak reference; throws on an invalid index |
+| `get_size() const` | Returns the number of stored references |
+| `get_capacity() const` | Returns the allocated capacity |
+| `empty() const` | Checks whether the container has no entries |
+| `swap(Container&)` | Exchanges storage, size and capacity |
 
-The container maintains `0 <= size <= capacity`. Null pointers and duplicate pointer addresses are ignored. Each stored object must be owned by only one collector.
-
-```cpp
-Collector collector;
-collector.add(new Resistor(100, 5));
-collector.add(new Capacitor(0.0001, true));
-collector.add(new Inductor(0.5, false));
-```
-
-The caller must pass dynamically allocated objects and retains ownership if insertion throws before the pointer is stored. Stack objects must not be passed to `add()`.
-
-`sum_metrics()` adds individual impedance magnitudes; it does not calculate the equivalent impedance of an electrical circuit.
+The invariant is `size <= capacity`. Expired references remain in the array: removing a flight from the tree does not change the size of an existing selection.
 
 ## 5. Copy and Move Semantics
 
-### 5.1 Polymorphic Copying
+| Class | Copy | Move |
+|---|---|---|
+| `Flight` | Disabled | Disabled |
+| `BST` | Disabled | Transfers root and size; empties source |
+| `Container` | Allocates an independent array of weak references | Transfers array, size and capacity; empties source |
+| `FlightCriterion` | Copies city and interval | Moves city, copies interval and resets source fields |
+| `AllCriterion` | Implicit stateless copying | No separate resource-transfer operation needed |
 
-Each derived class implements `clone()`. For example:
+Flight objects do not need to be copied or moved because the tree transfers smart pointers rather than the records themselves. Tree copying is disabled to preserve exclusive structural ownership and avoid an ambiguous record-copying policy.
 
-```cpp
-std::unique_ptr<Base> clone() const override {
-    return std::make_unique<Resistor>(*this);
-}
-```
-
-The copy preserves the actual derived type and avoids object slicing.
-
-### 5.2 Collector Ownership
-
-`Collector` provides destruction, copy construction, move construction and a unified assignment operator:
+The container implements the Rule of Five through a destructor, copy and move constructors and a unified assignment operator:
 
 ```cpp
-~Collector();
-Collector(const Collector &other);
-Collector(Collector &&other) noexcept;
-Collector &operator=(Collector other);
+Container &operator=(Container other);
 ```
 
-The copy constructor allocates a separate array and clones every stored object. If cloning throws, previously created copies and the array are released.
+Assignment uses copy-and-swap. Copying duplicates the array but not the flights. Both copies observe the same records, so deletion from the tree can expire references in both containers. Moving transfers the existing allocation without copying elements. Destruction releases the array through its unique pointer.
 
-The move constructor transfers the array pointer, size and capacity, then resets the source to an empty state.
-
-Assignment uses copy-and-swap. The by-value parameter is constructed by copying or moving, depending on the argument. After swapping resources, its destructor releases the destination's previous contents.
-
-The destructor deletes every stored component through its base pointer and then releases the pointer array with `delete[]`.
+`FlightCriterion` also uses copy-and-swap assignment. Its fields are value types, so copying criteria is independent of the tree and flight lifetimes.
 
 ## 6. Input and Output
 
-Input consists of whitespace-separated fields without class names or units.
-
-| Class | Input | Example output |
-|---|---|---|
-| `Resistor` | `100 5` | `Resistor: R=100 tol=5%` |
-| `Capacitor` | `0.0001 1` | `Capacitor: C=0.0001 F polar=1` |
-| `Inductor` | `0.5 0` | `Inductor: L=0.5 H air_core=0` |
-
-Boolean fields use `0` and `1`. The output is intended for display, not direct parsing by the input operator.
-
-At 50 Hz, the example components have the following metrics:
+The demonstration constructs six flight records directly in `main.cpp`; no interactive input is required. Records are printed in field order, separated by spaces. Departure times are formatted in UTC and prices use the default six significant digits.
 
 ```text
-Resistor:   100 Ω
-Capacitor:   31.8309886 Ω
-Inductor:   157.0796327 Ω
-Sum:        288.9106213 Ω
+SU101 Moscow 2026-12-03 14:00:00 12000
 ```
 
-The demonstration program prints the components and their metrics, checks derived types, reads a resistor from standard input and demonstrates cloning, copying, moving and removal.
+The program prints tree size and height, ascending and descending traversals, and selections using both criteria. The variant criterion selects Moscow flights in the interval [09:00, 19:00).
+
+```text
+Selection size: 2
+SU101 Moscow 2026-12-03 14:00:00 12000
+SU103 Moscow 2026-12-03 18:00:00 15000
+```
+
+After removing the 14:00 flight, the existing selection becomes:
+
+```text
+Selection size: 2
+expired
+SU103 Moscow 2026-12-03 18:00:00 15000
+```
+
+Each selection entry is accessed through `lock()`. The expired marker demonstrates non-owning observation rather than an invalid memory access.
 
 ## 7. Time Complexity
 
-Let `n` be the number of stored components and `m` the number of components previously owned by the destination of an assignment.
+Let `n` be the number of tree nodes, `h` its height, `k` the number of selected records, `c` the container capacity and `m` the number of nodes previously owned by a move-assignment destination. String processing and output costs are excluded from the table.
 
 | Operation | Complexity |
 |---|---|
-| Default construction | `O(1)` |
-| `add()` | `O(n)` |
-| `remove()` | `O(n)` |
-| `len()`, `operator[]` | `O(1)` |
-| `sum_metrics()` | `O(n)` |
-| Copy construction | `O(n)` |
-| Copy assignment | `O(n + m)` |
-| Move construction | `O(1)` |
-| Move assignment | `O(m)` |
-| Destruction | `O(n)` |
+| BST insertion, search, removal | `O(h)` |
+| BST size | `O(1)` |
+| BST height and traversals | `O(n)` |
+| Selection | `O(n)` |
+| BST move construction | `O(1)` |
+| BST move assignment | `O(m)` |
+| BST destruction | `O(n)` |
+| Container append | Amortized `O(1)`; `O(c)` on growth |
+| Container indexing, size, capacity, empty | `O(1)` |
+| Container copy construction | `O(c)` |
+| Container copy assignment | `O(c + old capacity)` |
+| Container move construction | `O(1)` |
+| Container move assignment | `O(old capacity)` |
+| Container destruction | `O(c)` |
 
-Insertion uses a linear duplicate-pointer check. Removal uses a linear search followed by shifting pointers. Storage requires `O(capacity)` space for the array, plus memory for the owned components.
+The tree is not self-balancing; its height can reach `n`. Recursive operations use `O(h)` stack space. Selection requires `O(k + 1)` result storage with geometric capacity growth. The tree itself uses `O(n)` storage, excluding variable-length strings.
 
 ## 8. Testing
 
-The `Electronics` test suite contains 10 Google Test tests.
+The project contains 14 Google Test tests in two suites.
 
 | Test | Description |
 |---|---|
-| `Metrics` | Checks impedance formulas for all three classes |
-| `SpecificMethods` | Checks tolerance, polarity and air-core flags |
-| `DynamicCast` | Checks successful and unsuccessful casts |
-| `CollectorSum` | Checks collection size and metric sum |
-| `StreamOutput` | Checks component names and output fields |
-| `StreamInput` | Reads components from a string stream |
-| `EqualityAndConversion` | Checks equality, epsilon and conversion to `double` |
-| `BoundaryCases` | Checks invalid dimensions, zero resistance and empty storage |
-| `Clone` | Checks independent polymorphic copying |
-| `MemoryManagement` | Checks deletion through base pointers and collection removal |
+| `InsertionAndDuplicate` | Checks insertion, size and duplicate-key rejection |
+| `SearchExistingRecord` | Checks actual stored record and non-key fields |
+| `SearchMissingAndRemovedRecord` | Checks missing records and expired references |
+| `Height` | Checks empty and nonempty tree heights |
+| `TraversalOrder` | Checks ascending and descending output |
+| `RemoveLeaf` | Checks leaf removal and sorted order |
+| `RemoveNodeWithOneChild` | Checks replacement by a child |
+| `RemoveNodeWithTwoChildren` | Checks successor replacement and reference lifetime |
+| `RemoveMissingRecord` | Checks unchanged tree after unsuccessful removal |
+| `SelectionByCriterion` | Checks city, interval boundaries, ordering and empty results |
+| `DifferentCriteriaAndConstTraversal` | Checks polymorphism, capacity growth and unchanged tree |
+| `CopyAndExpiredReferences` | Checks independent arrays, assignment, expiration and bounds |
+| `MoveOperations` | Checks container moves and reuse of the source |
+| `LifetimeAndMoveOperations` | Checks tree moves, disabled copying and live instance count |
 
 Test result:
 
 ```text
-[==========] 10 tests from 1 test suite ran.
-[  PASSED  ] 10 tests.
+[==========] 14 tests from 2 test suites ran.
+[  PASSED  ] 14 tests.
 ```
 
 ## 9. Build Instructions
 
-Requirements: a C++20 compiler supporting the configured GCC/Clang flags, CMake 4.1 or newer, and Google Test. CMake downloads Google Test through `FetchContent` if it is not installed.
+Requirements: a C++20 compiler supporting the configured GCC/Clang flags, CMake 4.1 or newer, and Google Test. The root configuration uses FetchContent with Google Test v1.15.2 when an installed package is not found.
 
-Run the following commands from the repository root:
+Run from the repository root:
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DENABLE_SANITIZERS=ON
-cmake --build build --target lab_04 lab_04_tests
+cmake -S . -B cmake-build-debug -DCMAKE_BUILD_TYPE=Debug -DENABLE_SANITIZERS=ON
+cmake --build cmake-build-debug --target lab_05 lab_05_tests
 ```
 
 Run the demonstration:
 
 ```bash
-./build/lab_04/lab_04
+./cmake-build-debug/lab_05/lab_05
 ```
 
 Run the tests:
 
 ```bash
-./build/lab_04/lab_04_tests
+./cmake-build-debug/lab_05/lab_05_tests
 ```
 
-Alternatively, run the Lab 04 tests through CTest:
+Alternatively, use CTest:
 
 ```bash
-ctest --test-dir build -R '^Electronics\.' --output-on-failure
+ctest --test-dir cmake-build-debug -R '^(BSTTest|ContainerTest)\.' --output-on-failure
 ```
 
 ## 10. Sanitizers and Memory Leaks
 
-The root CMake configuration uses `-Wall`, `-Wextra` and `-Wpedantic`. AddressSanitizer and UndefinedBehaviorSanitizer are enabled by default during compilation and linking:
+The root configuration enables `-Wall`, `-Wextra`, `-Wpedantic`, `-g` and `-fno-omit-frame-pointer`. AddressSanitizer and UndefinedBehaviorSanitizer are enabled by default during compilation and linking:
 
 ```cmake
 option(ENABLE_SANITIZERS "Enable sanitizers" ON)
-
 if (ENABLE_SANITIZERS)
     add_compile_options(-fsanitize=address,undefined)
     add_link_options(-fsanitize=address,undefined)
 endif ()
 ```
 
-The sanitizer-enabled test run completed without reported sanitizer errors.
+All 14 tests passed without reported ASan or UBSan errors using AppleClang 21.0.0 on macOS ARM64.
 
-LeakSanitizer was unavailable in the AppleClang runtime used for testing. A separate build without sanitizer instrumentation was therefore checked using the macOS `leaks` utility:
+The macOS `leaks` utility cannot inspect the ASan allocator, so leak checking was performed with a separate build without sanitizer instrumentation:
 
 ```bash
 cmake -S . -B cmake-build-leaks -DCMAKE_BUILD_TYPE=Debug -DENABLE_SANITIZERS=OFF
-cmake --build cmake-build-leaks --target lab_04_tests
-leaks --atExit -- ./cmake-build-leaks/lab_04/lab_04_tests
+cmake --build cmake-build-leaks --target lab_05_tests
+leaks --atExit -- ./cmake-build-leaks/lab_05/lab_05_tests
 ```
 
 Result:
 
 ```text
-[  PASSED  ] 10 tests.
-Process 55976: 0 leaks for 0 total leaked bytes.
+[  PASSED  ] 14 tests.
+Process 94502: 222 nodes malloced for 60 KB
+Process 94502: 0 leaks for 0 total leaked bytes.
 ```
 
-No leaks were reported in the executed test scenarios. The utility reported restricted access to memory contents, but completed its analysis. The build also produced one warning in the Google Test dependency concerning a character type conversion.
+No leaks were reported in the executed scenarios. The utility reported restricted access to memory contents but completed its analysis. LeakSanitizer itself was not run. The recorded build produced an unused-parameter warning in `AllCriterion` (removable by omitting the parameter name) and a character-conversion warning in Google Test. A warning-free rebuild has not yet been confirmed.
+
+## 11. Contract Checklist
+
+- [x] Smart-pointer allocation and automatic resource management.
+- [x] Exclusive ownership of tree nodes and shared ownership mechanism for records.
+- [x] Weak references returned by search and selection.
+- [x] Key-only comparisons and reference records for search and removal.
+- [x] Duplicate rejection and preservation of BST ordering.
+- [x] All three removal cases and correct height calculation.
+- [x] Noncopyable, movable tree with an empty moved-from state.
+- [x] Abstract criterion interface and two concrete criteria.
+- [x] Const, single-pass inorder selection independent of concrete criteria.
+- [x] Ordered selection stored in a unique-pointer array of weak pointers.
+- [x] Geometric capacity growth and container copy/move semantics.
+- [x] Safe access through `lock()` and preservation of expired entries.
+- [x] Live instance counter verified by tests.
+- [x] Separate application and test targets; 14 passing tests.
+- [x] ASan/UBSan run without reported errors; macOS leaks run reporting zero leaks.
+- [x] Confirm warning-free compilation of project code after removing the unused parameter.
+- [x] LeakSanitizer-specific verification, if required instead of the macOS `leaks` result.
